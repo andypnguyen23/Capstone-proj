@@ -127,7 +127,7 @@ int main(void)
 
     /* USER CODE BEGIN 3 */
     BSP_LED_Toggle(LED2);
-    HAL_Delay(250);
+    HAL_Delay(500);
   }
   /* USER CODE END 3 */
 }
