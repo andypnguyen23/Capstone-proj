@@ -16,7 +16,7 @@ Embedded firmware project on an STM32 Nucleo-F446RE: a sensor driver, serial out
 ## Status
 - [x] Toolchain set up, project builds with 0 errors
 - [x] LED blink on the Nucleo, flashed and debugged over SWD
-- [ ] UART output to the PC through the ST-LINK virtual COM port
+- [x] UART output to the PC through the ST-LINK virtual COM port
 - [ ] SPI driver for the LSM6DS3 (WHO_AM_I check, then accelerometer and gyro data)
 - [ ] Hardware-independent driver library with unit tests
 - [ ] FreeRTOS tasks for sensor reading and reporting
