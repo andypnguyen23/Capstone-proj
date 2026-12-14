@@ -107,11 +107,17 @@ int main(void)
   MX_SPI1_Init();
   /* USER CODE BEGIN 2 */
   HAL_TIM_Base_Start_IT(&htim2);
-  uint8_t tx = 0xA5, rx = 0;
-  HAL_SPI_TransmitReceive(&hspi1, &tx, &rx, 1, 100);
 
-  char msg[48];
-  int n = snprintf(msg, sizeof(msg), "loopback tx=0x%02X rx=0x%02X\r\n", tx, rx);
+  //uint8_t tx = 0xA5, rx = 0; //LOOPBACK TEST CODE
+  //HAL_SPI_TransmitReceive(&hspi1, &tx, &rx, 1, 100);
+  //char msg[48];
+  //int n = snprintf(msg, sizeof(msg), "loopback tx=0x%02X rx=0x%02X\r\n", tx, rx);
+  //HAL_UART_Transmit(&huart2, (uint8_t *)msg, n, 100);
+
+  uint8_t id = imu_read_reg(LSM6DS3_WHO_AM_I);
+
+  char msg[64];
+  int n = snprintf(msg, sizeof(msg), "WHO_AM_I = 0x%02X (expect 0x69 or 0x6A)\r\n", id);
   HAL_UART_Transmit(&huart2, (uint8_t *)msg, n, 100);
   /* USER CODE END 2 */
 

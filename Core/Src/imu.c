@@ -39,3 +39,26 @@ void imu_write_reg(uint8_t reg, uint8_t val)
     HAL_SPI_Transmit(&hspi1, tx, 2, 100);
     cs_high();
 }
+
+void imu_init(void)
+{
+	imu_write_reg(LSM6DS3_CTRL1_XL, 0x40);  // 104 Hz, 2 g full scale
+	imu_write_reg(LSM6DS3_CTRL2_G,  0x40);  // 104 Hz, 245 dps full scale
+}
+
+void imu_read_raw(imu_raw_t *d)
+{
+    uint8_t tx[13] = { (uint8_t)(LSM6DS3_OUTX_L_G | 0x80) };
+    uint8_t rx[13] = {0};
+
+    cs_low();
+    HAL_SPI_TransmitReceive(&hspi1, tx, rx, 13, 100);
+    cs_high();
+
+    d->gx = (int16_t)((rx[2]  << 8) | rx[1]);
+    d->gy = (int16_t)((rx[4]  << 8) | rx[3]);
+    d->gz = (int16_t)((rx[6]  << 8) | rx[5]);
+    d->ax = (int16_t)((rx[8]  << 8) | rx[7]);
+    d->ay = (int16_t)((rx[10] << 8) | rx[9]);
+    d->az = (int16_t)((rx[12] << 8) | rx[11]);
+}
