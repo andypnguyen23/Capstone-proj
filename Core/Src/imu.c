@@ -42,6 +42,7 @@ void imu_write_reg(uint8_t reg, uint8_t val)
 
 void imu_init(void)
 {
+	imu_write_reg(0x12, 0x44);              // CTRL3_C: block data update + address auto-increment
 	imu_write_reg(LSM6DS3_CTRL1_XL, 0x40);  // 104 Hz, 2 g full scale
 	imu_write_reg(LSM6DS3_CTRL2_G,  0x40);  // 104 Hz, 245 dps full scale
 }

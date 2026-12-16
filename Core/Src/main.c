@@ -106,7 +106,14 @@ int main(void)
   MX_TIM2_Init();
   MX_SPI1_Init();
   /* USER CODE BEGIN 2 */
-  HAL_TIM_Base_Start_IT(&htim2);
+  uint8_t who = imu_read_reg(LSM6DS3_WHO_AM_I);
+  if (who != 0x69)
+  {
+      char err[48];
+      int e = snprintf(err, sizeof(err), "IMU not found, WHO_AM_I = 0x%02X\r\n", who);
+      HAL_UART_Transmit(&huart2, (uint8_t *)err, e, 100);
+  }
+  imu_init();
 
   //uint8_t tx = 0xA5, rx = 0; //LOOPBACK TEST CODE
   //HAL_SPI_TransmitReceive(&hspi1, &tx, &rx, 1, 100);
@@ -114,15 +121,8 @@ int main(void)
   //int n = snprintf(msg, sizeof(msg), "loopback tx=0x%02X rx=0x%02X\r\n", tx, rx);
   //HAL_UART_Transmit(&huart2, (uint8_t *)msg, n, 100);
 
-  uint8_t id = imu_read_reg(LSM6DS3_WHO_AM_I);
 
-  char msg[64];
-  int n = snprintf(msg, sizeof(msg), "WHO_AM_I = 0x%02X (expect 0x69 or 0x6A)\r\n", id);
-  HAL_UART_Transmit(&huart2, (uint8_t *)msg, n, 100);
   /* USER CODE END 2 */
-
-  /* Initialize leds */
-  BSP_LED_Init(LED2);
 
   /* Initialize USER push-button, will be used to trigger an interrupt each time it's pressed.*/
   BSP_PB_Init(BUTTON_USER, BUTTON_MODE_EXTI);
@@ -130,7 +130,7 @@ int main(void)
   /* USER CODE BEGIN BSP */
 
   /* -- Sample board code to switch on leds ---- */
-  BSP_LED_On(LED2);
+  //BSP_LED_On(LED2);
 
   /* USER CODE END BSP */
 
@@ -145,7 +145,7 @@ int main(void)
       /* Update button state */
       BspButtonState = BUTTON_RELEASED;
       /* -- Sample board code to toggle leds ---- */
-      BSP_LED_Toggle(LED2);
+      //BSP_LED_Toggle(LED2);
       /* ..... Perform your action ..... */
     }
     /* USER CODE END WHILE */
@@ -154,6 +154,21 @@ int main(void)
     //const char *msg = "Hello, user!\r\n------------\r\n";
     //HAL_UART_Transmit(&huart2, (uint8_t *)msg, strlen(msg), 100);
     //HAL_Delay(2000);
+    imu_raw_t d;
+    imu_read_raw(&d);
+
+    int32_t ax = (int32_t)d.ax * 61 / 1000;    // mg (0.061 mg per count at 2 g)
+    int32_t ay = (int32_t)d.ay * 61 / 1000;
+    int32_t az = (int32_t)d.az * 61 / 1000;
+    int32_t gx = (int32_t)d.gx * 875 / 100;    // mdps (8.75 mdps per count at 245 dps)
+    int32_t gy = (int32_t)d.gy * 875 / 100;
+    int32_t gz = (int32_t)d.gz * 875 / 100;
+
+    char msg[96];
+    int n = snprintf(msg, sizeof(msg), "A[mg] %ld %ld %ld  G[mdps] %ld %ld %ld\r\n",
+                     (long)ax, (long)ay, (long)az, (long)gx, (long)gy, (long)gz);
+    HAL_UART_Transmit(&huart2, (uint8_t *)msg, n, 100);
+    HAL_Delay(100);
   }
   /* USER CODE END 3 */
 }
@@ -225,10 +240,10 @@ static void MX_SPI1_Init(void)
   hspi1.Init.Mode = SPI_MODE_MASTER;
   hspi1.Init.Direction = SPI_DIRECTION_2LINES;
   hspi1.Init.DataSize = SPI_DATASIZE_8BIT;
-  hspi1.Init.CLKPolarity = SPI_POLARITY_HIGH;
-  hspi1.Init.CLKPhase = SPI_PHASE_2EDGE;
+  hspi1.Init.CLKPolarity = SPI_POLARITY_LOW;
+  hspi1.Init.CLKPhase = SPI_PHASE_1EDGE;
   hspi1.Init.NSS = SPI_NSS_SOFT;
-  hspi1.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_64;
+  hspi1.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_256;
   hspi1.Init.FirstBit = SPI_FIRSTBIT_MSB;
   hspi1.Init.TIMode = SPI_TIMODE_DISABLE;
   hspi1.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
@@ -369,7 +384,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
   if (htim->Instance == TIM2)
   {
-    BSP_LED_Toggle(LED2);
+    //BSP_LED_Toggle(LED2);
     tim2_ticks++;
   }
 }
