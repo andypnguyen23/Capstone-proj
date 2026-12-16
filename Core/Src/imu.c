@@ -45,6 +45,7 @@ void imu_init(void)
 	imu_write_reg(0x12, 0x44);              // CTRL3_C: block data update + address auto-increment
 	imu_write_reg(LSM6DS3_CTRL1_XL, 0x40);  // 104 Hz, 2 g full scale
 	imu_write_reg(LSM6DS3_CTRL2_G,  0x40);  // 104 Hz, 245 dps full scale
+    imu_write_reg(LSM6DS3_INT1_CTRL, 0x03);   // INT1 on accelerometer and gyro data ready
 }
 
 void imu_read_raw(imu_raw_t *d)

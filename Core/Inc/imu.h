@@ -16,6 +16,7 @@
 #define LSM6DS3_CTRL2_G    0x11
 #define LSM6DS3_OUTX_L_G   0x22
 #define LSM6DS3_OUTX_L_XL  0x28
+#define LSM6DS3_INT1_CTRL  0x0D
 
 typedef struct {
     int16_t ax, ay, az;

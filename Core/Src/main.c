@@ -56,6 +56,8 @@ UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
 volatile uint32_t tim2_ticks = 0;
+volatile uint8_t imu_drdy = 0;
+uint32_t n_samples = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -114,6 +116,8 @@ int main(void)
       HAL_UART_Transmit(&huart2, (uint8_t *)err, e, 100);
   }
   imu_init();
+  imu_raw_t first;
+  imu_read_raw(&first);
 
   //uint8_t tx = 0xA5, rx = 0; //LOOPBACK TEST CODE
   //HAL_SPI_TransmitReceive(&hspi1, &tx, &rx, 1, 100);
@@ -154,21 +158,31 @@ int main(void)
     //const char *msg = "Hello, user!\r\n------------\r\n";
     //HAL_UART_Transmit(&huart2, (uint8_t *)msg, strlen(msg), 100);
     //HAL_Delay(2000);
-    imu_raw_t d;
-    imu_read_raw(&d);
+    if (imu_drdy)
+    {
+      imu_drdy = 0;
 
-    int32_t ax = (int32_t)d.ax * 61 / 1000;    // mg (0.061 mg per count at 2 g)
-    int32_t ay = (int32_t)d.ay * 61 / 1000;
-    int32_t az = (int32_t)d.az * 61 / 1000;
-    int32_t gx = (int32_t)d.gx * 875 / 100;    // mdps (8.75 mdps per count at 245 dps)
-    int32_t gy = (int32_t)d.gy * 875 / 100;
-    int32_t gz = (int32_t)d.gz * 875 / 100;
+      imu_raw_t d;
+      imu_read_raw(&d);
+      n_samples++;
 
-    char msg[96];
-    int n = snprintf(msg, sizeof(msg), "A[mg] %ld %ld %ld  G[mdps] %ld %ld %ld\r\n",
-                     (long)ax, (long)ay, (long)az, (long)gx, (long)gy, (long)gz);
-    HAL_UART_Transmit(&huart2, (uint8_t *)msg, n, 100);
-    HAL_Delay(100);
+      if (n_samples % 10 == 0)    // print every 10th sample
+      {
+        int32_t ax = (int32_t)d.ax * 61 / 1000;
+        int32_t ay = (int32_t)d.ay * 61 / 1000;
+        int32_t az = (int32_t)d.az * 61 / 1000;
+        int32_t gx = (int32_t)d.gx * 875 / 100;
+        int32_t gy = (int32_t)d.gy * 875 / 100;
+        int32_t gz = (int32_t)d.gz * 875 / 100;
+
+        char msg[112];
+        int n = snprintf(msg, sizeof(msg),
+                         "t=%lu n=%lu A %ld %ld %ld G %ld %ld %ld\r\n",
+                         (unsigned long)HAL_GetTick(), (unsigned long)n_samples,
+                         (long)ax, (long)ay, (long)az, (long)gx, (long)gy, (long)gz);
+        HAL_UART_Transmit(&huart2, (uint8_t *)msg, n, 100);
+      }
+    }
   }
   /* USER CODE END 3 */
 }
@@ -400,6 +414,10 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
   if(GPIO_Pin==USER_BUTTON_PIN)
   {
     BspButtonState = BUTTON_PRESSED;
+  }
+  else if (GPIO_Pin == GPIO_PIN_10)
+  {
+    imu_drdy = 1;
   }
 }
 
