@@ -23,7 +23,8 @@
 /* USER CODE BEGIN Includes */
 #include <string.h>
 #include <stdio.h>
-#include "imu.h"
+#include "lsm6ds3.h"
+#include "lsm6ds3_port.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -58,6 +59,7 @@ UART_HandleTypeDef huart2;
 volatile uint32_t tim2_ticks = 0;
 volatile uint8_t imu_drdy = 0;
 uint32_t n_samples = 0;
+lsm6ds3_t imu;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -108,17 +110,14 @@ int main(void)
   MX_TIM2_Init();
   MX_SPI1_Init();
   /* USER CODE BEGIN 2 */
-  uint8_t who = imu_read_reg(LSM6DS3_WHO_AM_I);
-  if (who != 0x69)
-  {
-      char err[48];
-      int e = snprintf(err, sizeof(err), "IMU not found, WHO_AM_I = 0x%02X\r\n", who);
-      HAL_UART_Transmit(&huart2, (uint8_t *)err, e, 100);
-  }
-  imu_init();
-  imu_raw_t first;
-  imu_read_raw(&first);
+  HAL_Delay(50);
+  int rc = lsm6ds3_init(&imu, &lsm6ds3_stm32_bus);
+  char info[48];
+  int len = snprintf(info, sizeof(info), "IMU init rc = %d\r\n", rc);
+  HAL_UART_Transmit(&huart2, (uint8_t *)info, len, 100);
 
+  lsm6ds3_raw_t first;
+  lsm6ds3_read_raw(&imu, &first);
   //uint8_t tx = 0xA5, rx = 0; //LOOPBACK TEST CODE
   //HAL_SPI_TransmitReceive(&hspi1, &tx, &rx, 1, 100);
   //char msg[48];
@@ -155,38 +154,32 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    //const char *msg = "Hello, user!\r\n------------\r\n";
-    //HAL_UART_Transmit(&huart2, (uint8_t *)msg, strlen(msg), 100);
-    //HAL_Delay(2000);
     if (imu_drdy)
     {
       imu_drdy = 0;
 
-      imu_raw_t d;
-      imu_read_raw(&d);
-      n_samples++;
-
-      if (n_samples % 10 == 0)    // print every 10th sample
+      lsm6ds3_raw_t raw;
+      lsm6ds3_data_t d;
+      if (lsm6ds3_read_raw(&imu, &raw) == LSM6DS3_OK)
       {
-        int32_t ax = (int32_t)d.ax * 61 / 1000;
-        int32_t ay = (int32_t)d.ay * 61 / 1000;
-        int32_t az = (int32_t)d.az * 61 / 1000;
-        int32_t gx = (int32_t)d.gx * 875 / 100;
-        int32_t gy = (int32_t)d.gy * 875 / 100;
-        int32_t gz = (int32_t)d.gz * 875 / 100;
+        lsm6ds3_raw_to_units(&raw, &d);
+        n_samples++;
 
-        char msg[112];
-        int n = snprintf(msg, sizeof(msg),
-                         "t=%lu n=%lu A %ld %ld %ld G %ld %ld %ld\r\n",
-                         (unsigned long)HAL_GetTick(), (unsigned long)n_samples,
-                         (long)ax, (long)ay, (long)az, (long)gx, (long)gy, (long)gz);
-        HAL_UART_Transmit(&huart2, (uint8_t *)msg, n, 100);
+        if (n_samples % 10 == 0)    // print every 10th sample
+        {
+          char msg[112];
+          int n = snprintf(msg, sizeof(msg),
+                           "t=%lu n=%lu A %ld %ld %ld G %ld %ld %ld\r\n",
+                           (unsigned long)HAL_GetTick(), (unsigned long)n_samples,
+                           (long)d.ax_mg, (long)d.ay_mg, (long)d.az_mg,
+                           (long)d.gx_mdps, (long)d.gy_mdps, (long)d.gz_mdps);
+          HAL_UART_Transmit(&huart2, (uint8_t *)msg, n, 100);
+        }
       }
     }
   }
   /* USER CODE END 3 */
 }
-
 /**
   * @brief System Clock Configuration
   * @retval None
