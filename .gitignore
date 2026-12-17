@@ -1,2 +1,4 @@
 Debug/
 Release/
+tests/test_lsm6ds3
+tests/test_lsm6ds3.exe
