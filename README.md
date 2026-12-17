@@ -100,8 +100,9 @@ t=116 n=10 A 49 8 -978 G 1820 -4200 -358
 
 INT1 goes high before CS falls and drops again when the output registers have been read.
 
-WHO_AM_I capture:
-Burst read capture:
+![WHO_AM_I capture](docs/whoami_capture.png)
+![Burst read capture](docs/burstread_capture.png)
+
 ## Driver overview
 
 - `imu_read_reg(reg)`: sets the top address bit (`reg | 0x80`) and clocks out one data byte.
