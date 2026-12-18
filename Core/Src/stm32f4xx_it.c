@@ -59,7 +59,7 @@ extern TIM_HandleTypeDef htim2;
 extern TIM_HandleTypeDef htim6;
 
 /* USER CODE BEGIN EV */
-
+extern void imu_int1_isr(void);
 /* USER CODE END EV */
 
 /******************************************************************************/
@@ -180,7 +180,10 @@ void TIM2_IRQHandler(void)
 void EXTI15_10_IRQHandler(void)
 {
   /* USER CODE BEGIN EXTI15_10_IRQn 0 */
-
+	if (__HAL_GPIO_EXTI_GET_IT(GPIO_PIN_10) != 0x00u)
+	{
+		imu_int1_isr();
+	}
   /* USER CODE END EXTI15_10_IRQn 0 */
   HAL_GPIO_EXTI_IRQHandler(GPIO_PIN_10);
   HAL_GPIO_EXTI_IRQHandler(USER_BUTTON_PIN);

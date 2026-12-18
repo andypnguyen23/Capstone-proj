@@ -11,4 +11,7 @@
 
 extern const lsm6ds3_bus_t lsm6ds3_stm32_bus;
 
+/* Creates the SPI bus mutex. Call after osKernelInitialize() and before starting the tasks. */
+void lsm6ds3_port_init(void);
+
 #endif /* LSM6DS3_PORT_H */

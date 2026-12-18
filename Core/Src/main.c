@@ -30,12 +30,26 @@
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
+typedef struct {
+    uint32_t seq;            // sample number, assigned by the sensor task
+    uint32_t tick_ms;        // kernel tick count when the sample was read
+    lsm6ds3_data_t d;        // converted values
+} imu_sample_t;
 
+typedef struct {
+    volatile uint32_t irq_count;   // INT1 edges counted in the interrupt handler
+    uint32_t reads_ok;             // successful SPI reads
+    uint32_t bus_errors;           // failed SPI reads
+    uint32_t missed_irq;           // data-ready edges that arrived before the previous one was handled
+    uint32_t queue_drops;          // samples dropped because the queue was full
+} imu_stats_t;
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-
+#define SENSOR_FLAG_DRDY    0x01U
+#define REPORT_FLAG_READY   0x01U
+#define IMU_QUEUE_DEPTH     16
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -72,9 +86,10 @@ const osThreadAttr_t ReportTask_attributes = {
 };
 /* USER CODE BEGIN PV */
 volatile uint32_t tim2_ticks = 0;
-volatile uint8_t imu_drdy = 0;
-uint32_t n_samples = 0;
 lsm6ds3_t imu;
+imu_stats_t stats;
+osMessageQueueId_t imuQueue;
+volatile int imu_init_rc = -99;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -128,20 +143,12 @@ int main(void)
   MX_TIM2_Init();
   MX_SPI1_Init();
   /* USER CODE BEGIN 2 */
-  HAL_Delay(50);
-  int rc = lsm6ds3_init(&imu, &lsm6ds3_stm32_bus);
-  char info[48];
-  int len = snprintf(info, sizeof(info), "IMU init rc = %d\r\n", rc);
-  HAL_UART_Transmit(&huart2, (uint8_t *)info, len, 100);
 
-  lsm6ds3_raw_t first;
-  lsm6ds3_read_raw(&imu, &first);
   //uint8_t tx = 0xA5, rx = 0; //LOOPBACK TEST CODE
   //HAL_SPI_TransmitReceive(&hspi1, &tx, &rx, 1, 100);
   //char msg[48];
   //int n = snprintf(msg, sizeof(msg), "loopback tx=0x%02X rx=0x%02X\r\n", tx, rx);
   //HAL_UART_Transmit(&huart2, (uint8_t *)msg, n, 100);
-
 
   /* USER CODE END 2 */
 
@@ -149,7 +156,7 @@ int main(void)
   osKernelInitialize();
 
   /* USER CODE BEGIN RTOS_MUTEX */
-  /* add mutexes, ... */
+  lsm6ds3_port_init();
   /* USER CODE END RTOS_MUTEX */
 
   /* USER CODE BEGIN RTOS_SEMAPHORES */
@@ -161,7 +168,7 @@ int main(void)
   /* USER CODE END RTOS_TIMERS */
 
   /* USER CODE BEGIN RTOS_QUEUES */
-  /* add queues, ... */
+  imuQueue = osMessageQueueNew(IMU_QUEUE_DEPTH, sizeof(imu_sample_t), NULL);
   /* USER CODE END RTOS_QUEUES */
 
   /* Create the thread(s) */
@@ -211,29 +218,6 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    if (imu_drdy)
-    {
-      imu_drdy = 0;
-
-      lsm6ds3_raw_t raw;
-      lsm6ds3_data_t d;
-      if (lsm6ds3_read_raw(&imu, &raw) == LSM6DS3_OK)
-      {
-        lsm6ds3_raw_to_units(&raw, &d);
-        n_samples++;
-
-        if (n_samples % 10 == 0)    // print every 10th sample
-        {
-          char msg[112];
-          int n = snprintf(msg, sizeof(msg),
-                           "t=%lu n=%lu A %ld %ld %ld G %ld %ld %ld\r\n",
-                           (unsigned long)HAL_GetTick(), (unsigned long)n_samples,
-                           (long)d.ax_mg, (long)d.ay_mg, (long)d.az_mg,
-                           (long)d.gx_mdps, (long)d.gy_mdps, (long)d.gz_mdps);
-          HAL_UART_Transmit(&huart2, (uint8_t *)msg, n, 100);
-        }
-      }
-    }
   }
   /* USER CODE END 3 */
 }
@@ -445,7 +429,14 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
-
+void imu_int1_isr(void)
+{
+  stats.irq_count++;
+  if (SensorTaskHandle != NULL && osKernelGetState() == osKernelRunning)
+  {
+    osThreadFlagsSet(SensorTaskHandle, SENSOR_FLAG_DRDY);
+  }
+}
 /* USER CODE END 4 */
 
 /* USER CODE BEGIN Header_StartSensorTask */
@@ -459,10 +450,48 @@ void StartSensorTask(void *argument)
 {
   /* USER CODE BEGIN 5 */
   /* Infinite loop */
-  for(;;)
-  {
-    osDelay(1);
-  }
+	  osDelay(50);                                              // let the IMU finish powering up
+	  imu_init_rc = lsm6ds3_init(&imu, &lsm6ds3_stm32_bus);
+	  osThreadFlagsSet(ReportTaskHandle, REPORT_FLAG_READY);    // tell the report task the result is ready
+	  if (imu_init_rc != LSM6DS3_OK)
+	  {
+	    for (;;) { osDelay(1000); }                             // nothing more to do without a working IMU
+	  }
+
+	  lsm6ds3_raw_t raw;
+	  (void)lsm6ds3_read_raw(&imu, &raw);                       // clear the first pending sample so INT1 can fire
+	  uint32_t last_irq = stats.irq_count;
+	  uint32_t seq = 0;
+
+	  for (;;)
+	  {
+	    osThreadFlagsWait(SENSOR_FLAG_DRDY, osFlagsWaitAny, osWaitForever);
+
+	    uint32_t irq_now = stats.irq_count;
+	    uint32_t new_edges = irq_now - last_irq;
+	    last_irq = irq_now;
+	    if (new_edges > 1)
+	    {
+	      stats.missed_irq += new_edges - 1;                    // edges that merged into one wake-up
+	    }
+
+	    if (lsm6ds3_read_raw(&imu, &raw) != LSM6DS3_OK)
+	    {
+	      stats.bus_errors++;
+	      continue;
+	    }
+	    stats.reads_ok++;
+
+	    imu_sample_t s;
+	    s.seq = ++seq;
+	    s.tick_ms = osKernelGetTickCount();
+	    lsm6ds3_raw_to_units(&raw, &s.d);
+
+	    if (osMessageQueuePut(imuQueue, &s, 0, 0) != osOK)
+	    {
+	      stats.queue_drops++;
+	    }
+	  }
   /* USER CODE END 5 */
 }
 
@@ -477,10 +506,42 @@ void StartReportTask(void *argument)
 {
   /* USER CODE BEGIN StartReportTask */
   /* Infinite loop */
-  for(;;)
-  {
-    osDelay(1);
-  }
+	  char msg[160];
+	  int n;
+
+	  osThreadFlagsWait(REPORT_FLAG_READY, osFlagsWaitAny, osWaitForever);
+	  n = snprintf(msg, sizeof(msg), "IMU init rc = %d\r\n", imu_init_rc);
+	  HAL_UART_Transmit(&huart2, (uint8_t *)msg, n, 100);
+
+	  uint32_t expected_seq = 1;
+	  uint32_t gaps = 0;
+	  imu_sample_t s;
+
+	  for (;;)
+	  {
+	    if (osMessageQueueGet(imuQueue, &s, NULL, osWaitForever) != osOK)
+	    {
+	      continue;
+	    }
+
+	    if (s.seq != expected_seq)
+	    {
+	      gaps += s.seq - expected_seq;                         // samples that never reached us
+	    }
+	    expected_seq = s.seq + 1;
+
+	    if (s.seq % 10 == 0)                                    // print every 10th sample
+	    {
+	      n = snprintf(msg, sizeof(msg),
+	                   "t=%lu n=%lu A %ld %ld %ld G %ld %ld %ld err=%lu miss=%lu qdrop=%lu gaps=%lu\r\n",
+	                   (unsigned long)s.tick_ms, (unsigned long)s.seq,
+	                   (long)s.d.ax_mg, (long)s.d.ay_mg, (long)s.d.az_mg,
+	                   (long)s.d.gx_mdps, (long)s.d.gy_mdps, (long)s.d.gz_mdps,
+	                   (unsigned long)stats.bus_errors, (unsigned long)stats.missed_irq,
+	                   (unsigned long)stats.queue_drops, (unsigned long)gaps);
+	      HAL_UART_Transmit(&huart2, (uint8_t *)msg, n, 100);
+	    }
+	  }
   /* USER CODE END StartReportTask */
 }
 
